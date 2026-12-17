@@ -29,21 +29,25 @@ Ein frisch aufgesetztes System startet mit leerer Datenbank; die Crawler bauen d
 
 ## Dokumentation
 
-| Dokument                                                                                         | Zweck                                                                                                     |
-|--------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------|
-| **[SETUP.md](SETUP.md)**                                                                         | System von Grund auf neu aufsetzen (lokal und Kurzfassung Server)                                         |
-| **[documentation/uebergabe/ki_inventar.md](documentation/uebergabe/ki_inventar.md)** | KI-Inventar: welche Modelle wofür, mit Model Cards (E-12) |
-| **[documentation/uebergabe/gex45_einrichtung.md](documentation/uebergabe/gex45_einrichtung.md)** | Zielserver GEX45 Schritt für Schritt einrichten                                                           |
-| **[CLAUDE.md](CLAUDE.md)**                                                                       | Architektur-Leitplanken, Datenmodell, KI-/Crawler-/Matching-Regeln                                        |
-| **[documentation/betriebshandbuch.md](documentation/betriebshandbuch.md)**                       | Laufender Betrieb + Fehlersuche (Crawl/Pipeline neu starten, Backup/Restore, Troubleshooting, Monitoring) |
-| **[documentation/quellen_referenz.md](documentation/quellen_referenz.md)**                       | Eigenheiten und Mapping-Entscheidungen je Crawler-Quelle, geprüfte und verworfene Quellen                 |
-| `documentation/architektur_referenz.md`                                                          | Betriebsdetails, Schema, Taxonomie-Werte, Matching-Details                                                |
-| `documentation/architektur_review_umsetzung.md`                                                  | Was aus dem Review umgesetzt ist, je Maßnahme; offener Modellwechsel (A8a)                                |
-| `documentation/foerderdaten_system_fachliches_konzept_v3.md`                                     | Fachliches Konzept (User Stories, Personas, MVP, Workflow)                                                |
-| `documentation/foerderdaten_system_technisches_konzept_v1.md`                                    | Technisches Konzept (Architektur, Datenmodell, API, KI-Pipeline)                                          |
-| `documentation/uebergabe/systembeschreibung.md`                                                 | Systembeschreibung: Ergebnis, Messwerte, Grenzen, Empfehlungen                                                           |
-| `frontend/README.md`                                                                             | Frontend starten, bauen, prüfen                                                                           |
-| `kuratiert/FORMAT.md`                                                                            | Format der kuratierten Programm-Dateien                                                                   |
+| Dokument | Zweck |
+|---|---|
+| **Einstieg** | |
+| [documentation/uebergabe/systembeschreibung.md](documentation/uebergabe/systembeschreibung.md) | Systembeschreibung: was gebaut wurde, Messwerte, Grenzen, Empfehlungen für eine Nachnutzung |
+| [SETUP.md](SETUP.md) | System von Grund auf neu aufsetzen (lokal und Kurzfassung Server) |
+| [documentation/uebergabe/gex45_einrichtung.md](documentation/uebergabe/gex45_einrichtung.md) | Linux-Server mit GPU (Hetzner GEX45) Schritt für Schritt einrichten |
+| [documentation/betriebshandbuch.md](documentation/betriebshandbuch.md) | Laufender Betrieb und Fehlersuche: Läufe, Backup/Restore, Monitoring, Claude-Kosten |
+| **Konzepte und Referenz** | |
+| [documentation/foerderdaten_system_fachliches_konzept_v3.md](documentation/foerderdaten_system_fachliches_konzept_v3.md) | Fachliches Konzept: User Stories, Personas, MVP, Workflow |
+| [documentation/foerderdaten_system_technisches_konzept_v1.md](documentation/foerderdaten_system_technisches_konzept_v1.md) | Technisches Konzept: Architektur, Datenmodell, API, KI-Pipeline |
+| [documentation/architektur_referenz.md](documentation/architektur_referenz.md) | Kurzreferenz: Betriebsdetails, Schema, Taxonomie-Werte, Matching-Details |
+| [CLAUDE.md](CLAUDE.md) | Leitplanken für die Arbeit mit Claude Code: Datenmodell, KI-, Crawler- und Matching-Regeln |
+| **KI und Qualität** | |
+| [documentation/uebergabe/ki_inventar.md](documentation/uebergabe/ki_inventar.md) | KI-Inventar: welche Modelle wofür, mit Model Cards |
+| [documentation/architektur_review_umsetzung.md](documentation/architektur_review_umsetzung.md) | Umsetzung des externen Architektur-Reviews je Maßnahme; offener Modellwechsel (A8a) |
+| **Quellen und Oberfläche** | |
+| [documentation/quellen_referenz.md](documentation/quellen_referenz.md) | Eigenheiten und Mapping-Entscheidungen je Crawler-Quelle, geprüfte und verworfene Quellen |
+| [kuratiert/FORMAT.md](kuratiert/FORMAT.md) | Format der kuratierten Programmdateien (die Dateien selbst sind nicht enthalten) |
+| [frontend/README.md](frontend/README.md) | Frontend starten, bauen, prüfen |
 
 **API-Referenz:** Swagger-UI unter `http://localhost:8000/docs` (nur bei `PYTHON_ENV=development`).
 
