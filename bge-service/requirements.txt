@@ -1,0 +1,7 @@
+# transformers gepinnt: FlagEmbedding 1.3.4 importiert beim Start eine Reranker-
+# Klasse, die is_torch_fx_available nutzt — in transformers >=4.49 entfernt.
+# 4.45.2 hat die Funktion noch und ist mit FlagEmbedding 1.3.4 kompatibel.
+transformers==4.45.2
+FlagEmbedding==1.3.4
+fastapi==0.136.1
+uvicorn[standard]==0.47.0

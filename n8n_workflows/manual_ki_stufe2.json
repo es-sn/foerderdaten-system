@@ -1,0 +1,145 @@
+{
+  "id": "3fba7655-4839-4ee9-b323-15b5ff1e1afd",
+  "versionId": "8ff34cdf-3908-443d-8564-709b86950eb8",
+  "name": "Förderdaten — KI Stufe 2 (Extraktion) manuell",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "c1d2e3f4-0000-1111-aaaa-000000000001",
+      "name": "Manuell starten",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://worker:8001/pipeline/ki/2",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "c1d2e3f4-0000-1111-aaaa-000000000002",
+      "name": "KI Stufe 2 starten",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition-1",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "gestartet",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "c1d2e3f4-0000-1111-aaaa-000000000003",
+      "name": "Erfolgreich gestartet?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "log-1",
+              "name": "meldung",
+              "value": "KI Stufe 2 (Extraktion) gestartet — Fortschritt via: docker logs foerder_worker",
+              "type": "string"
+            },
+            {
+              "id": "log-2",
+              "name": "zeitpunkt",
+              "value": "={{ $now.toISO() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "c1d2e3f4-0000-1111-aaaa-000000000004",
+      "name": "Protokoll",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [900, 220]
+    },
+    {
+      "parameters": {
+        "errorMessage": "Worker nicht erreichbar oder Fehler beim Starten von KI Stufe 2. URL: http://worker:8001/pipeline/ki/2"
+      },
+      "id": "c1d2e3f4-0000-1111-aaaa-000000000005",
+      "name": "Fehler melden",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [900, 400]
+    }
+  ],
+  "connections": {
+    "Manuell starten": {
+      "main": [
+        [
+          {
+            "node": "KI Stufe 2 starten",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "KI Stufe 2 starten": {
+      "main": [
+        [
+          {
+            "node": "Erfolgreich gestartet?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Erfolgreich gestartet?": {
+      "main": [
+        [
+          {
+            "node": "Protokoll",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fehler melden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Berlin"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}

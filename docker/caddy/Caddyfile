@@ -1,0 +1,29 @@
+# Reverse Proxy für den Zielserver (E-16). Domain aus .env (SERVER_DOMAIN, z. B. foerder.example.org).
+# Caddy holt das HTTPS-Zertifikat selbst bei Let's Encrypt; dafür muss der DNS-Eintrag auf den Server
+# zeigen und Port 80/443 offen sein.
+#
+# - /api/* geht ohne das Präfix an das Backend, genau wie der Vite-Proxy in der Entwicklung.
+# - Alles andere ist das gebaute Frontend (frontend/dist); unbekannte Pfade liefern index.html,
+#   damit die Routen der Single-Page-App (z. B. /anfragen/123) auch beim Neuladen funktionieren.
+
+{$SERVER_DOMAIN} {
+	encode zstd gzip
+
+	handle_path /api/* {
+		reverse_proxy backend:8000
+	}
+
+	handle {
+		root * /srv/frontend
+		try_files {path} /index.html
+		file_server
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+}

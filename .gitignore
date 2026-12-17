@@ -1,0 +1,35 @@
+# Umgebungsvariablen (Secrets)
+.env
+.env.*.local
+
+# Virtuelle Umgebung
+.venv/
+
+# Python-Cache
+__pycache__/
+**/__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.mypy_cache/
+*.egg-info/
+
+# Crawler-Ergebnis-Cache (nicht in Git)
+output/
+
+# Log-Dateien
+logs/
+*.log
+
+# Lokale Ollama-Modelle
+ollama_models/
+
+# Lokale PostgreSQL-Daten
+pg_data/
+
+# PyCharm-Projektdateien
+.idea/
+
+# Claude Code: Laufzeitdatei und persönliche Einstellungen
+.claude/scheduled_tasks.lock
+.claude/settings.local.json

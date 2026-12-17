@@ -1,0 +1,54 @@
+# Ergänzung für den Zielserver (Hetzner GEX45, NVIDIA-GPU) — wird zusätzlich zu docker-compose.yml gelesen.
+#
+# Aktivieren auf dem Server in .env:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.server.yml
+#   SERVER_DOMAIN=foerder.example.org
+# Danach liest jedes `docker compose …` automatisch beide Dateien.
+#
+# Nur Ollama bekommt die GPU. Der bge-service bleibt bewusst auf der CPU (Betriebshandbuch,
+# Abschnitt „Zielserver“; Bedingungen für einen Wechsel stehen in der Systembeschreibung).
+# Voraussetzung: NVIDIA-Treiber und NVIDIA Container Toolkit (Server-Anleitung, Schritte 6 und 7).
+# Prüfen: `docker exec foerder_ollama ollama ps` zeigt während eines Laufs „100% GPU“.
+
+services:
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [ gpu ]
+
+  # Reverse Proxy mit automatischem HTTPS (Entscheidung 2026-11-18: Subdomain statt VPN).
+  # Der einzige Dienst, der nach außen lauscht. Liefert frontend/dist aus — vorher bauen:
+  #   docker run --rm -v "$PWD/frontend":/app -w /app node:22.21.1-alpine sh -c "npm ci && npm run build"
+  caddy:
+    image: caddy:2.10.2
+    container_name: foerder_caddy
+    restart: unless-stopped
+    # YAML-Anker gelten nicht über Dateigrenzen, darum hier ausgeschrieben (wie x-logging in docker-compose.yml)
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SERVER_DOMAIN: ${SERVER_DOMAIN:?SERVER_DOMAIN in .env setzen}
+    volumes:
+      - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./frontend/dist:/srv/frontend:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - backend
+    networks:
+      - foerder_net
+
+volumes:
+  caddy_data:
+  caddy_config:

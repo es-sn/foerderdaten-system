@@ -1,0 +1,25 @@
+# Abhängigkeiten, die nur lokal gebraucht werden — NICHT im Docker-Image.
+#
+# `requirements.txt` speist den Build des Backend-Images. Was hier steht, brauchen ausschließlich
+# Skripte unter `scripts/` und die Kuratierungsarbeit; im Container würde es das Image nur
+# aufblähen. Angelegt 2026-09-16 als Antwort auf die Strukturfrage aus D-10 und D-22.
+#
+# Installation:
+#     .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+
+# PDF lesbar machen für die Kuratierung (D-22), benutzt von scripts/pdf_lesbar_machen.py.
+# pypdf extrahiert die Textebene — reicht für die meisten PDFs, aber NICHT für die
+# Bekanntmachungen der Sächsischen Aufbaubank: die kommen aus PDF-XChange Lite und enthalten
+# weder Fonts noch Bilder, jeder Buchstabe ist eine Vektorgrafik. Dafür rendert pypdfium2 die
+# Seiten zu PNG, die dann als Bild gelesen werden. pypdfium2 bringt PDFium selbst mit und
+# braucht kein Systempaket (kein poppler, kein Tesseract).
+pypdf==6.19.0
+pypdfium2==5.13.0
+
+# Folien für den Wochenstatus: scripts/create_weekly_status.py (D-10).
+# Zieht lxml und XlsxWriter mit.
+python-pptx==1.0.2
+
+# Unit-Tests unter tests/ (E-14 Schritt 2): Schema-Bindung der Claude-Aufrufe, Auswertung der
+# Antworten. Die Tests rufen keine API auf. Konfiguration in pytest.ini.
+pytest==9.1.1

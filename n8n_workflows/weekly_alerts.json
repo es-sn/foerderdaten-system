@@ -1,0 +1,225 @@
+{
+  "id": "a1ert008-0000-4000-8000-000000000008",
+  "versionId": "a1ert008-v001-4000-8000-000000000008",
+  "name": "Förderdaten — Wöchentliche Alert-Mails (AP-08)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "weeksInterval": 1,
+              "triggerAtDay": [1],
+              "triggerAtHour": 6,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "a1ert008-0001-4000-8000-000000000001",
+      "name": "Wöchentlicher Trigger (Mo 06:00)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://backend:8000/auth/login",
+        "sendBody": true,
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "email",
+              "value": "={{ $env.FOERDER_API_EMAIL }}"
+            },
+            {
+              "name": "password",
+              "value": "={{ $env.FOERDER_API_PASSWORD }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1ert008-0002-4000-8000-000000000002",
+      "name": "Login",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://backend:8000/alert/run",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $('Login').item.json.access_token }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "id": "a1ert008-0003-4000-8000-000000000003",
+      "name": "Alert-Lauf starten",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition-1",
+              "leftValue": "={{ $json.fehler.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a1ert008-0004-4000-8000-000000000004",
+      "name": "Fehler aufgetreten?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "log-1",
+              "name": "meldung",
+              "value": "={{ 'Alert-Lauf abgeschlossen: ' + $('Alert-Lauf starten').item.json.mails_gesendet + ' Mails gesendet, ' + $('Alert-Lauf starten').item.json.suchprofile_mit_treffern + ' Suchprofile mit Treffern' }}",
+              "type": "string"
+            },
+            {
+              "id": "log-2",
+              "name": "zeitpunkt",
+              "value": "={{ $now.toISO() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1ert008-0005-4000-8000-000000000005",
+      "name": "Protokoll (Erfolg)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1120, 200]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "log-e1",
+              "name": "meldung",
+              "value": "={{ 'Alert-Lauf mit Fehlern: ' + $('Alert-Lauf starten').item.json.fehler.join(' | ') }}",
+              "type": "string"
+            },
+            {
+              "id": "log-e2",
+              "name": "mails_gesendet",
+              "value": "={{ $('Alert-Lauf starten').item.json.mails_gesendet }}",
+              "type": "number"
+            },
+            {
+              "id": "log-e3",
+              "name": "fehler_details",
+              "value": "={{ $('Alert-Lauf starten').item.json.fehler }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1ert008-0006-4000-8000-000000000006",
+      "name": "Protokoll (Fehler)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1120, 400]
+    }
+  ],
+  "connections": {
+    "Wöchentlicher Trigger (Mo 06:00)": {
+      "main": [
+        [
+          {
+            "node": "Login",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Login": {
+      "main": [
+        [
+          {
+            "node": "Alert-Lauf starten",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert-Lauf starten": {
+      "main": [
+        [
+          {
+            "node": "Fehler aufgetreten?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fehler aufgetreten?": {
+      "main": [
+        [
+          {
+            "node": "Protokoll (Erfolg)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Protokoll (Fehler)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Berlin"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}

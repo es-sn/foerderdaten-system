@@ -1,0 +1,127 @@
+{
+  "id": "d23a0000-0000-4000-8000-000000000023",
+  "name": "Förderdaten — Täglicher Antragsstatus (D-23)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 1,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "d23a0001-0000-4000-8000-000000000001",
+      "name": "Täglicher Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://worker:8001/pipeline/status",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "d23a0002-0000-4000-8000-000000000002",
+      "name": "Status nachrechnen",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition-1",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "erledigt",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "d23a0003-0000-4000-8000-000000000003",
+      "name": "Erledigt?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "log-1",
+              "name": "meldung",
+              "value": "={{ 'Antragsstatus nachgerechnet: ' + $json.geschlossen + ' Programme geschlossen' }}",
+              "type": "string"
+            },
+            {
+              "id": "log-2",
+              "name": "zeitpunkt",
+              "value": "={{ $now.toISO() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d23a0004-0000-4000-8000-000000000004",
+      "name": "Protokoll",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [900, 220]
+    },
+    {
+      "parameters": {
+        "errorMessage": "Antragsstatus konnte nicht nachgerechnet werden. URL: http://worker:8001/pipeline/status"
+      },
+      "id": "d23a0005-0000-4000-8000-000000000005",
+      "name": "Fehler melden",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [900, 400]
+    }
+  ],
+  "connections": {
+    "Täglicher Trigger": {
+      "main": [[{ "node": "Status nachrechnen", "type": "main", "index": 0 }]]
+    },
+    "Status nachrechnen": {
+      "main": [[{ "node": "Erledigt?", "type": "main", "index": 0 }]]
+    },
+    "Erledigt?": {
+      "main": [
+        [{ "node": "Protokoll", "type": "main", "index": 0 }],
+        [{ "node": "Fehler melden", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Berlin"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}

@@ -1,0 +1,345 @@
+# =============================================================
+# KI-gestütztes Förderdaten-System
+# Technisches Konzept v1.0 · April 2026
+#
+# Dienste (Docker):
+#   postgres   – PostgreSQL 16 + pgvector (Hauptdatenbank)
+#   ollama     – Lokale KI-Modelle (Embedding + Extraktion)
+#   n8n        – Workflow-Automatisierung + Cron-Scheduler
+#   metabase   – MVP-Dashboard (SQL-Frontend)
+#
+# Noch NICHT enthalten (Ausbaustufe 1+):
+#   frontend   – React + Vite, kein Container: npm run build → frontend/dist, auf dem Server statisch ausgeliefert
+#   caddy      – Reverse Proxy mit HTTPS: steht in docker-compose.server.yml (nur Zielserver)
+#
+# Starten:    docker compose up -d
+# Stoppen:    docker compose down
+# Logs:       docker compose logs -f [service]
+# =============================================================
+
+# Projektname fest pinnen — unabhängig vom Ordnernamen. Verhindert, dass ein
+# Clone in einen anders benannten Ordner ein ZWEITES Compose-Projekt mit
+# denselben (fest verdrahteten) Container-Namen erzeugt. Genau das führte dazu,
+# dass foerder_postgres aus dem foerder_network fiel und das Backend die DB
+# nicht mehr auflösen konnte.
+name: foerderdaten-system
+
+# -----------------------------------------------------------
+# Log-Rotation (gilt für alle Services via *default-logging)
+# Ohne diese Einstellung wachsen die Docker-Container-Logs
+# (json-file driver) unbegrenzt → Platte läuft auf Dauerläufern
+# voll. max-size pro Datei × max-file = ~50 MB Obergrenze je
+# Container; ältere Logs werden rollierend überschrieben.
+# x-* ist ein Compose Extension-Field — wird beim Start ignoriert
+# und dient nur als wiederverwendbarer YAML-Anchor (wie eine
+# Konstante in Java).
+# -----------------------------------------------------------
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+
+  # -----------------------------------------------------------
+  # PostgreSQL 16 + pgvector
+  # Hauptdatenbank für Förderprogramme, Organisationen, Anträge
+  # und Vektordaten (Embeddings via pgvector)
+  # -----------------------------------------------------------
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: foerder_postgres
+    restart: unless-stopped
+    logging: *default-logging
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-foerder}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD muss in .env gesetzt sein}
+      POSTGRES_DB: ${POSTGRES_DB:-foerderdb}
+      # Separate Datenbanken für n8n-Workflows und Metabase-Interna
+      POSTGRES_MULTIPLE_DATABASES: ${POSTGRES_DB:-foerderdb},n8n,metabase
+    ports:
+      # Nur localhost — kein externer Zugriff
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      # Init-Script: erstellt n8n-Datenbank und aktiviert pgvector
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-foerder} -d ${POSTGRES_DB:-foerderdb}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - foerder_net
+
+  # -----------------------------------------------------------
+  # Ollama — Lokale KI-Modelle (self-hosted)
+  # Modelle werden in einem named Volume gespeichert.
+  #
+  # Modelle einmalig laden (nach erstem Start):
+  #   (Embeddings laufen NICHT über Ollama, sondern über den bge-service mit bge-m3)
+  #   docker exec foerder_ollama ollama pull llama3.2:3b
+  #   docker exec foerder_ollama ollama pull qwen2.5:7b
+  #   Alternative zu qwen2.5:7b (bessere Deutschqualität, ~4 GB):
+  #   docker exec foerder_ollama ollama pull em_german_mistral
+  # -----------------------------------------------------------
+  ollama:
+    image: ollama/ollama:0.24.0   # fest, wie lokal getestet (2026-11-18)
+    container_name: foerder_ollama
+    restart: unless-stopped
+    logging: *default-logging
+    ports:
+      - "127.0.0.1:11434:11434"
+    environment:
+      OLLAMA_MAX_LOADED_MODELS: ${OLLAMA_MAX_LOADED_MODELS:-2}
+    volumes:
+      - ollama_data:/root/.ollama
+    networks:
+      - foerder_net
+
+  # -----------------------------------------------------------
+  # bge — BGE-M3 Embedding-Service (dense + sparse)
+  # Eigener Container, weil Ollama nur dense liefert. Liefert über
+  # POST /embed beide Repräsentationen. Ersetzt den Ollama-Embedding-Pfad;
+  # Ollama behält nur llama3.2:3b (Vorfilter) + qwen2.5:7b (Extraktion).
+  #
+  # Erster Start lädt das Modell (~2 GB) ins Volume foerder_bge_data — danach
+  # Kaltstart nur noch Modell-Load aus dem Volume.
+  # Logs ansehen:  docker compose logs -f bge   (wartet auf "Service ist bereit")
+  #
+  # Bleibt auch auf dem GPU-Server auf der CPU (Entscheidung, Betriebshandbuch „Zielserver“);
+  # die GPU bekommt nur Ollama über docker-compose.server.yml.
+  # -----------------------------------------------------------
+  bge:
+    build: ./bge-service
+    container_name: foerder_bge
+    restart: unless-stopped
+    logging: *default-logging
+    ports:
+      - "127.0.0.1:8002:8002"
+    environment:
+      HF_HOME: /models
+    volumes:
+      - bge_data:/models
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request,json,sys; d=json.load(urllib.request.urlopen('http://localhost:8002/health')); sys.exit(0 if d['ready'] else 1)\""]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 300s
+    networks:
+      - foerder_net
+
+  # -----------------------------------------------------------
+  # Backend — FastAPI REST-API (AP-05)
+  # Interne REST-API für Anfragen, Organisationen, Suchprofile, Merkliste.
+  # Authentifizierung via JWT. Async SQLAlchemy (asyncpg).
+  #
+  # Endpunkte (Auswahl):
+  #   POST /auth/login           → JWT-Token
+  #   GET  /anfragen             → Liste mit Filter + Paginierung
+  #   POST /anfragen             → Neue Anfrage anlegen
+  #   POST /organisationen       → Neue Organisation anlegen
+  #   POST /suchprofile          → Suchprofil anlegen
+  #   POST /merkliste            → Förderprogramm merken
+  #   GET  /health               → Liveness-Check inkl. DB-Ping
+  #
+  # Swagger-Doku (nur Entwicklung): http://localhost:8000/docs
+  # -----------------------------------------------------------
+  backend:
+    build: .
+    container_name: foerder_backend
+    restart: unless-stopped
+    logging: *default-logging
+    command: ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000", "--log-level", "info"]
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - .:/app
+    environment:
+      POSTGRES_URL: postgresql://${POSTGRES_USER:-foerder}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-foerderdb}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET muss in .env gesetzt sein}
+      PYTHON_ENV: ${PYTHON_ENV:-development}
+      OLLAMA_BASE_URL: http://ollama:11434
+      BGE_SERVICE_URL: http://bge:8002
+      CLAUDE_API_KEY: ${CLAUDE_API_KEY:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      RESEND_FROM_EMAIL: ${RESEND_FROM_EMAIL:-alerts@foerderdaten.de}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - foerder_net
+
+  # -----------------------------------------------------------
+  # Worker — Python-Service für Crawler + KI-Pipeline
+  # n8n ruft diesen Service per HTTP auf (http://worker:8001)
+  #
+  # Endpunkte:
+  #   GET  /health              → Liveness-Check
+  #   POST /pipeline/crawler    → Crawler starten (?source=all)
+  #   POST /pipeline/ki         → KI-Pipeline Stufe 2+3
+  #   POST /pipeline/ki/2       → Nur Stufe 2 (Extraktion)
+  #   POST /pipeline/ki/3       → Nur Stufe 3 (Embedding)
+  #   POST /pipeline/full       → Crawler + KI in einem Lauf
+  #   POST /pipeline/status     → Antragsstatus aus Frist nachrechnen (täglich, D-23)
+  #
+  # Code-Updates: kein Rebuild nötig — Code kommt per Volume-Mount.
+  # Rebuild nur bei Änderungen an requirements.txt:
+  #   docker compose build worker
+  # -----------------------------------------------------------
+  worker:
+    build: .
+    container_name: foerder_worker
+    restart: unless-stopped
+    logging: *default-logging
+    ports:
+      # Auch vom Windows-Host aus erreichbar (z.B. zum Testen via Browser/curl)
+      - "127.0.0.1:8001:8001"
+    volumes:
+      # Projektcode live aus dem Windows-Dateisystem — Änderungen in PyCharm
+      # sind sofort im Container sichtbar ohne Rebuild
+      - .:/app
+    environment:
+      # Docker-interne Service-Namen überschreiben die localhost-Werte aus .env
+      POSTGRES_URL: postgresql://${POSTGRES_USER:-foerder}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-foerderdb}
+      OLLAMA_BASE_URL: http://ollama:11434
+      BGE_SERVICE_URL: http://bge:8002
+      CLAUDE_API_KEY: ${CLAUDE_API_KEY:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - foerder_net
+
+  # -----------------------------------------------------------
+  # n8n — Workflow-Automatisierung + Cron-Scheduler
+  # Aufgaben: wöchentlicher Crawl-Trigger, Alert-Engine
+  # Nutzt die separate n8n-Datenbank in PostgreSQL
+  #
+  # UI erreichbar unter: http://localhost:5678
+  # -----------------------------------------------------------
+  n8n:
+    image: n8nio/n8n:2.20.9       # fest: ein Versionssprung kann Workflows brechen
+    container_name: foerder_n8n
+    restart: unless-stopped
+    logging: *default-logging
+    ports:
+      - "127.0.0.1:5678:5678"
+    environment:
+      # Basis
+      N8N_HOST: localhost
+      N8N_PORT: 5678
+      N8N_PROTOCOL: http
+      NODE_ENV: development
+      WEBHOOK_URL: http://localhost:5678/
+      # Timezone (wichtig für Cron-Trigger!)
+      GENERIC_TIMEZONE: Europe/Berlin
+      TZ: Europe/Berlin
+      # Datenbank: eigene n8n-DB in PostgreSQL (nicht foerderdb!)
+      DB_TYPE: postgresdb
+      DB_POSTGRESDB_HOST: postgres
+      DB_POSTGRESDB_PORT: 5432
+      DB_POSTGRESDB_DATABASE: n8n
+      DB_POSTGRESDB_USER: ${POSTGRES_USER:-foerder}
+      DB_POSTGRESDB_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD muss in .env gesetzt sein}
+      # Encryption Key für gespeicherte Credentials (einmal setzen, NIE ändern!)
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?N8N_ENCRYPTION_KEY muss in .env gesetzt sein}
+      # Execution-Logs behalten (für Debugging)
+      EXECUTIONS_DATA_SAVE_ON_ERROR: all
+      EXECUTIONS_DATA_SAVE_ON_SUCCESS: all
+      EXECUTIONS_DATA_SAVE_MANUAL_EXECUTIONS: "true"
+      # Alte Logs nach 30 Tagen aufräumen (verhindert DB-Bloat)
+      EXECUTIONS_DATA_PRUNE: "true"
+      EXECUTIONS_DATA_MAX_AGE: 720
+      # Externe npm-Pakete in Function-Nodes erlauben
+      NODE_FUNCTION_ALLOW_EXTERNAL: axios,qs,crypto
+      # technik-Konto für den Alert-Lauf (weekly_alerts, C-30) — Werte in .env setzen
+      FOERDER_API_EMAIL: ${FOERDER_API_EMAIL:-}
+      FOERDER_API_PASSWORD: ${FOERDER_API_PASSWORD:-}
+      # $env-Zugriff in Nodes erlauben (weekly_alerts liest die Zugangsdaten per $env)
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+    volumes:
+      # KRITISCH: Encryption Key + lokale n8n-Konfiguration persistieren
+      - n8n_data:/home/node/.n8n
+      # Workflow-Exports für Git-Backup
+      - ./n8n_workflows:/home/node/workflows
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - foerder_net
+
+  # -----------------------------------------------------------
+  # Metabase — MVP-Dashboard (SQL-Frontend)
+  # Interne DB: PostgreSQL (eigene "metabase"-Datenbank im foerder_postgres).
+  # Kein H2 mehr — Konfiguration (Dashboards, Fragen, Verbindungen) überlebt
+  # Container-Neustarts und ist via pg_dump sicherbar.
+  #
+  # UI erreichbar unter: http://localhost:3000
+  # Beim ersten Start: Setup-Wizard durchlaufen
+  # Danach: foerderdb als Datenquelle verbinden
+  # -----------------------------------------------------------
+  metabase:
+    image: metabase/metabase:v0.61.1.1   # fest, wie lokal getestet (2026-11-18)
+    container_name: foerder_metabase
+    restart: unless-stopped
+    logging: *default-logging
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      # Timezone
+      JAVA_TIMEZONE: Europe/Berlin
+      # Metabase-interne Datenbank: PostgreSQL statt H2 (D-02)
+      MB_DB_TYPE: postgres
+      MB_DB_HOST: postgres
+      MB_DB_PORT: 5432
+      MB_DB_DBNAME: metabase
+      MB_DB_USER: ${POSTGRES_USER:-foerder}
+      MB_DB_PASS: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD muss in .env gesetzt sein}
+      # Anonyme Nutzungsstatistiken deaktivieren
+      MB_SEND_EMAIL_ON_FIRST_LOGIN: false
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:3000/api/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+    networks:
+      - foerder_net
+
+# =============================================================
+# Volumes — persistente Datenspeicherung
+# =============================================================
+volumes:
+  pg_data:
+    name: foerder_pg_data
+    # Kommentar: Enthält alle Förderprogramme, Organisationen,
+    # Embeddings (pgvector). Täglich via pg_dump sichern (AP-01).
+  ollama_data:
+    name: foerder_ollama_data
+  bge_data:
+    name: foerder_bge_data
+    # Kommentar: BGE-M3-Modellgewichte (~2 GB). Verlust = erneuter Download
+    # beim nächsten Start, sonst unkritisch.
+  n8n_data:
+    name: foerder_n8n_data
+    # Kommentar: Encryption Key + n8n-Konfiguration.
+    # KRITISCH: Verlust macht alle Credentials unbrauchbar!
+  # metabase_data (foerder_metabase_data) nicht mehr nötig:
+  # Metabase nutzt jetzt PostgreSQL als interne DB (D-02).
+  # Altes Volume kann manuell entfernt werden:
+  #   docker volume rm foerder_metabase_data
+
+# =============================================================
+# Netzwerk — alle Dienste kommunizieren intern
+# =============================================================
+networks:
+  foerder_net:
+    name: foerder_network
+    driver: bridge

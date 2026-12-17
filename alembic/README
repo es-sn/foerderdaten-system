@@ -1,0 +1,3 @@
+Alembic-Migrationen des Förderdaten-Systems. Basis seit 2026-11-18: 0a1b2c3d4e5f (E-19),
+darauf 1b2c3d4e5f6a (E-21). Neue Migration: python -m alembic revision --autogenerate -m "…",
+dann prüfen und upgrade head. Zusammenfassen mehrerer Migrationen: SETUP.md, Anhang A.
